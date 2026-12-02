@@ -1,4 +1,6 @@
 import './globals.css';
+import SentryBrowser from '@/components/SentryBrowser';
+import { getMonitoring } from '@/lib/monitoring';
 
 export const metadata = {
   metadataBase: new URL(process.env.SITE_URL || 'https://white-badger-810180.hostingersite.com'),
@@ -8,7 +10,8 @@ export const metadata = {
   openGraph: { siteName: 'Grupo Forte', locale: 'pt_BR', type: 'website' },
 };
 
-export default function RootLayout({ children }) {
+export default async function RootLayout({ children }) {
+  const m = await getMonitoring();
   return (
     <html lang="pt-BR">
       <head>
@@ -23,7 +26,10 @@ export default function RootLayout({ children }) {
           <style>{'[data-reveal]{opacity:1!important;animation:none!important}'}</style>
         </noscript>
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <SentryBrowser dsn={m.dsn} environment={m.environment} traces={m.tracesSampleRate} />
+      </body>
     </html>
   );
 }

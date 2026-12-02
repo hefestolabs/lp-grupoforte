@@ -106,6 +106,7 @@ export default function PainelApp({ storeMode, user, schema, initialContent, ini
           ['acessos', 'Acessos', 'users'],
           ['email', 'E-mail (Resend)', 'mail'],
           ['suporte', 'Suporte (IA e CRM)', 'chat'],
+          ['monitoramento', 'Monitoramento (Sentry)', 'pulse'],
         ]
       : []),
     ['senha', 'Minha conta', 'user'],
@@ -306,6 +307,7 @@ export default function PainelApp({ storeMode, user, schema, initialContent, ini
             {user.admin && tab === 'acessos' ? <Acessos users={users} setUsers={setUsers} me={user} notify={notify} go={go} /> : null}
             {user.admin && tab === 'email' ? <Email me={user} notify={notify} go={go} /> : null}
             {user.admin && tab === 'suporte' ? <Suporte notify={notify} /> : null}
+            {user.admin && tab === 'monitoramento' ? <Monitoramento notify={notify} /> : null}
             {tab === 'senha' ? <Conta me={user} locked={locked} notify={notify} /> : null}
           </div>
         </main>
@@ -1030,6 +1032,110 @@ function Conta({ me, locked, notify }) {
           <button type="submit" className="p-btn p-btn--primary" disabled={busy} data-busy={busy || undefined}>
             {busy ? 'Salvando…' : 'Trocar senha'}
           </button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+function Monitoramento({ notify }) {
+  const [cfg, setCfg] = useState(null);
+  const [f, setF] = useState({ dsn: '', traces: 0.1 });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api('monitoring')
+      .then((c) => {
+        setCfg(c);
+        setF({ dsn: c.dsn, traces: c.traces });
+      })
+      .catch((e) => notify(e.message, 'erro'));
+  }, []);
+  async function salvar(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const c = await api('monitoring', { method: 'PUT', data: f });
+      setCfg(c);
+      notify(c.enabled ? 'Monitoramento ligado.' : 'Monitoramento desligado.');
+    } catch (err) {
+      notify(err.message, 'erro');
+    }
+    setBusy(false);
+  }
+  async function testar() {
+    setBusy(true);
+    try {
+      await api('monitoring-test', { method: 'POST' });
+      notify('Erro de teste enviado. Ele aparece em Issues no Sentry em até 1 minuto.');
+    } catch (err) {
+      notify(err.message, 'erro');
+    }
+    setBusy(false);
+  }
+  const head = (
+    <header className="p-head">
+      <h1>Monitoramento (Sentry)</h1>
+      <p className="p-muted">
+        Envia ao Sentry os erros e a lentidão do site e do painel, para a equipe agir antes de alguém reclamar. Só você, administrador, vê esta tela.
+      </p>
+    </header>
+  );
+  if (!cfg)
+    return (
+      <>
+        {head}
+        <CardSkeleton fields={2} />
+      </>
+    );
+  return (
+    <>
+      {head}
+      <p className={`p-status ${cfg.enabled ? 'p-status--ok' : ''}`}>
+        {cfg.enabled ? `Ligado. Ambiente: ${cfg.environment}.` : 'Desligado: informe o DSN do projeto no Sentry para começar.'}
+      </p>
+      <form className="p-card p-card--open" onSubmit={salvar}>
+        <div className="p-card-body">
+          <div className="p-field">
+            <label>
+              DSN do projeto
+              <input
+                value={f.dsn}
+                disabled={cfg.fromEnv}
+                onChange={(e) => setF({ ...f, dsn: e.target.value })}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="https://…@o123.ingest.us.sentry.io/456"
+              />
+            </label>
+            <p className="p-help">
+              {cfg.fromEnv
+                ? 'Definido na variável SENTRY_DSN do servidor.'
+                : 'No Sentry: Settings → Projects → (projeto Next.js) → Client Keys (DSN). Deixe vazio para desligar.'}{' '}
+              O DSN não é senha: ele também vai para o navegador de quem visita o site.
+            </p>
+          </div>
+          <div className="p-field">
+            <label>
+              Amostragem de desempenho
+              <select value={String(f.traces)} onChange={(e) => setF({ ...f, traces: Number(e.target.value) })}>
+                <option value="0">Desligada (só erros)</option>
+                <option value="0.05">5% das visitas</option>
+                <option value="0.1">10% das visitas (recomendado)</option>
+                <option value="0.25">25% das visitas</option>
+                <option value="1">Todas as visitas (só para testes)</option>
+              </select>
+            </label>
+            <p className="p-help">Mede o tempo de carregamento das páginas. Mais amostras usam mais da cota do plano do Sentry.</p>
+          </div>
+          <p className="p-help">Não são enviados cookies, senhas nem dados pessoais dos visitantes.</p>
+          <div className="p-row-actions">
+            <button type="submit" className="p-btn p-btn--primary" disabled={busy} data-busy={busy || undefined}>
+              {busy ? 'Salvando…' : 'Salvar'}
+            </button>
+            <button type="button" className="p-btn" disabled={busy || !cfg.enabled} onClick={testar}>
+              Enviar erro de teste
+            </button>
+          </div>
         </div>
       </form>
     </>

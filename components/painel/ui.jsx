@@ -14,6 +14,7 @@ const PATHS = {
   back: 'M19 12H5M11 6l-6 6 6 6',
   chevron: 'M6 9l6 6 6-6',
   chat: 'M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.7-5.2A8.5 8.5 0 1 1 21 12z',
+  pulse: 'M3 12h4l2.5-6 5 12L17 12h4',
 };
 export function Ico({ name, size = 18 }) {
   return (
