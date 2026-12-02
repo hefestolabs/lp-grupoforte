@@ -34,7 +34,7 @@ function medir(path, holder) {
         try {
           const perf = frame.contentWindow.performance;
           const nav = perf.getEntriesByType('navigation')[0];
-          if (!nav || !nav.loadEventEnd) return finish({ erro: 'Não foi possível medir' });
+          if (!nav?.loadEventEnd) return finish({ erro: 'Não foi possível medir' });
           const recursos = perf.getEntriesByType('resource');
           const proprios = recursos.filter((r) => r.name.startsWith(window.location.origin));
           const peso = (nav.transferSize || nav.encodedBodySize || 0) + proprios.reduce((t, r) => t + (r.transferSize || r.encodedBodySize || 0), 0);
@@ -83,7 +83,7 @@ export default function SpeedTest() {
   const media = ok.length ? ok.reduce((t, r) => t + r.carga, 0) / ok.length : 0;
   const [veredito, tom] = nota(media / 1000);
   const pesada = ok.filter((r) => r.maior).sort((a, b) => b.maior.bytes - a.maior.bytes)[0];
-  const psi = typeof window === 'undefined' ? '#' : `https://pagespeed.web.dev/analysis?url=${encodeURIComponent(window.location.origin + '/')}`;
+  const psi = typeof window === 'undefined' ? '#' : `https://pagespeed.web.dev/analysis?url=${encodeURIComponent(`${window.location.origin}/`)}`;
 
   return (
     <section className="d-card d-span3 d-speed">

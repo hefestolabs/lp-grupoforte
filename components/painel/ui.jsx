@@ -140,8 +140,55 @@ export function Progress({ value, label }) {
   );
 }
 
+// Alterna entre o tema escuro (padrão) e o claro; a escolha fica salva no navegador.
+export function ThemeToggle() {
+  const [dark, setDark] = useState(true);
+  useEffect(() => {
+    setDark(document.documentElement.dataset.ptheme !== 'light');
+  }, []);
+  const flip = () => {
+    const next = dark ? 'light' : 'dark';
+    document.documentElement.dataset.ptheme = next;
+    try {
+      localStorage.setItem('gf-tema', next);
+    } catch {}
+    setDark(!dark);
+  };
+  return (
+    <button
+      type="button"
+      className="p-round"
+      aria-label={dark ? 'Usar tema claro' : 'Usar tema escuro'}
+      title={dark ? 'Tema claro' : 'Tema escuro'}
+      onClick={flip}
+    >
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        {dark ? (
+          <>
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+          </>
+        ) : (
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+        )}
+      </svg>
+    </button>
+  );
+}
+
 // Círculo de perfil com menu: mostra quem está usando o gerenciador.
-export function ProfileMenu({ user, items, onLogout, dark = false }) {
+// `sites`, `site` e `onSite` (opcionais) mostram os sites do grupo para trocar com um clique.
+export function ProfileMenu({ user, items, onLogout, dark = false, sites, site, onSite }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const [mounted, shown] = usePresence(open, 140);
@@ -187,6 +234,30 @@ export function ProfileMenu({ user, items, onLogout, dark = false }) {
               <span className={`p-badge ${user.admin ? 'p-badge--admin' : ''}`}>{roleName(user)}</span>
             </div>
           </div>
+          {sites && onSite ? (
+            <div className="p-profile-sites" role="group" aria-label="Trocar de site">
+              <small>Sites</small>
+              {sites.map((s) => (
+                <button
+                  type="button"
+                  role="menuitem"
+                  key={s.id}
+                  className={s.id === site ? 'is-current' : ''}
+                  aria-current={s.id === site ? 'true' : undefined}
+                  onClick={() => {
+                    setOpen(false);
+                    if (s.id !== site) onSite(s.id);
+                  }}
+                >
+                  <span className={`p-site-art ${s.logo ? 'p-site-art--logo' : ''}`}>
+                    <img src={s.logo || s.img} alt="" />
+                  </span>
+                  <span>{s.nome}</span>
+                  {s.id === site ? <Ico name="check" size={16} /> : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {items.map(([label, action]) => (
             <button
               type="button"

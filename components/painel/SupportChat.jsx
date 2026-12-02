@@ -309,7 +309,6 @@ export default function SupportChat({ user, screen, admin, goSettings }) {
             aria-hidden="true"
           >
             <path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.7-5.2A8.5 8.5 0 1 1 21 12z" />
-            <path d="M8.5 11h.01M12 11h.01M15.5 11h.01" />
           </svg>
         )}
       </button>

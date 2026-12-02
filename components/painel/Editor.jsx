@@ -12,7 +12,7 @@ const DEVICES = [
 ];
 
 // Editor visual: prévia do site real à direita, campos da parte escolhida à esquerda.
-export default function Editor({ schema, content, setContent, saved, setSaved, notify, user, goTab, logout, startPage = 'home' }) {
+export default function Editor({ siteMenu, schema, content, setContent, saved, setSaved, notify, user, goTab, logout, startPage = 'home' }) {
   const pages = useMemo(
     () => [
       { id: 'home', label: 'Página inicial', short: 'Home', path: '/', section: 'home' },
@@ -213,6 +213,7 @@ export default function Editor({ schema, content, setContent, saved, setSaved, n
           dark
           user={user}
           onLogout={logout}
+          {...siteMenu}
           items={[
             ['Início', () => leave('inicio')],
             ['Notícias', () => leave('noticias')],
@@ -236,7 +237,20 @@ export default function Editor({ schema, content, setContent, saved, setSaved, n
             <h2>{current.group.titulo}</h2>
             <div className="ed-fields">
               {current.group.campos.map((c) => (
-                <Field key={c.key} field={c} value={content[current.section][c.key]} onChange={(v) => change(current.section, c.key, v)} />
+                <Field
+                  key={c.key}
+                  field={c}
+                  hidden={(content[current.section]._ocultos || []).includes(c.key)}
+                  onToggleHidden={() => {
+                    const h = content[current.section]._ocultos || [];
+                    setContent({
+                      ...content,
+                      [current.section]: { ...content[current.section], _ocultos: h.includes(c.key) ? h.filter((k) => k !== c.key) : [...h, c.key] },
+                    });
+                  }}
+                  value={content[current.section][c.key]}
+                  onChange={(v) => change(current.section, c.key, v)}
+                />
               ))}
             </div>
             {current.key === 'home:noticias' ? (

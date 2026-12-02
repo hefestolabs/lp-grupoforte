@@ -1,11 +1,13 @@
 'use client';
 import dynamic from 'next/dynamic';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { slugify } from '@/lib/slug';
 import { api } from './api';
 import Dashboard from './Dashboard';
 import { Field } from './Fields';
-import { CardSkeleton, EditorSkeleton, RowsSkeleton } from './Skeleton';
-import { Avatar, Ico, Img, NetBar, ProfileMenu, roleName, Toast } from './ui';
+import Opening, { SITES, SiteSoon, SiteView } from './Opening';
+import { CardSkeleton, EditorSkeleton, RowsSkeleton, ShellSkeleton } from './Skeleton';
+import { Avatar, Ico, Img, NetBar, ProfileMenu, roleName, ThemeToggle, Toast } from './ui';
 
 // Partes pesadas são baixadas só quando usadas.
 const Editor = dynamic(() => import('./Editor'), { ssr: false, loading: () => <EditorSkeleton /> });
@@ -28,6 +30,22 @@ export default function PainelApp({ storeMode, user, schema, initialContent, ini
   const [menu, setMenu] = useState(false);
   const [startNew, setStartNew] = useState(0); // abre Notícias já no formulário de nova notícia
   const locked = user.mustChange;
+  // Site em gerenciamento: undefined = ainda lendo a escolha salva; null = mostrar a abertura.
+  const [site, setSite] = useState(undefined);
+  useEffect(() => {
+    let saved = null;
+    try {
+      saved = sessionStorage.getItem('gf-site');
+    } catch {}
+    setSite(SITES.some((x) => x.id === saved) ? saved : null);
+  }, []);
+  const chooseSite = (id) => {
+    try {
+      if (id) sessionStorage.setItem('gf-site', id);
+      else sessionStorage.removeItem('gf-site');
+    } catch {}
+    setSite(id);
+  };
 
   const section = schema.find((s) => s.id === tab);
   const dirty = section ? JSON.stringify(content[tab]) !== JSON.stringify(saved[tab]) : false;
@@ -72,6 +90,10 @@ export default function PainelApp({ storeMode, user, schema, initialContent, ini
   }
   async function logout() {
     await api('logout', { method: 'POST' }).catch(() => {});
+    try {
+      sessionStorage.removeItem('gf-site');
+      sessionStorage.removeItem('gf-intro');
+    } catch {}
     window.location.href = '/painel/login/';
   }
 
@@ -103,16 +125,44 @@ export default function PainelApp({ storeMode, user, schema, initialContent, ini
   const chat = locked ? null : (
     <SupportChat user={user} admin={user.admin} screen={tab === 'editor' ? 'Editar o site' : titles[tab]} goSettings={() => open('suporte')} />
   );
+  // Troca de site pelo menu do perfil: confirma antes de perder alterações não publicadas.
+  const switchSite = (id) => {
+    if (JSON.stringify(content) !== JSON.stringify(saved)) {
+      if (!window.confirm('Há alterações não publicadas. Trocar de site mesmo assim? Elas serão perdidas.')) return;
+      setContent(saved);
+    }
+    setTab('inicio');
+    setMenu(false);
+    chooseSite(id);
+  };
+  const siteMenu = locked ? {} : { sites: SITES, site, onSite: switchSite };
   const profileItems = [
     ['Início', () => open('inicio')],
     ['Minha conta', () => open('senha')],
+    ['Tela de escolha de sites', () => switchSite(null)],
   ];
+
+  if (!locked) {
+    if (site === undefined) return <ShellSkeleton />;
+    if (site === null) return <Opening user={user} onChoose={chooseSite} />;
+    const chosen = SITES.find((x) => x.id === site);
+    if (site !== 'grupoforte' && chosen.url)
+      return (
+        <SiteView
+          site={chosen}
+          onBack={() => chooseSite(null)}
+          menu={<ProfileMenu dark user={user} items={[['Tela de escolha de sites', () => chooseSite(null)]]} onLogout={logout} {...siteMenu} />}
+        />
+      );
+    if (site !== 'grupoforte') return <SiteSoon site={chosen} onBack={() => chooseSite(null)} />;
+  }
 
   if (tab === 'editor') {
     return (
       <>
         <NetBar />
         <Editor
+          siteMenu={siteMenu}
           schema={schema}
           content={content}
           setContent={setContent}
@@ -140,7 +190,8 @@ export default function PainelApp({ storeMode, user, schema, initialContent, ini
       <NetBar />
       <aside className={`p-side ${menu ? 'is-open' : ''}`}>
         <div className="p-side-top">
-          <img src="/img/logo-branco.png" alt="Grupo Forte" width="150" height="43" />
+          <img className="p-side-logo" src="/img/logo-branco.png" alt="Grupo Forte" width="150" height="43" />
+          <img className="p-side-mark" src="/img/favicon.png" alt="Grupo Forte" width="40" height="40" />
           <button type="button" className="p-menu-btn" aria-expanded={menu} onClick={() => setMenu(!menu)}>
             Menu
           </button>
@@ -153,10 +204,11 @@ export default function PainelApp({ storeMode, user, schema, initialContent, ini
               className={tab === id ? 'is-active' : ''}
               aria-current={tab === id ? 'page' : undefined}
               disabled={locked && id !== 'senha'}
+              data-tip={label}
               onClick={() => open(id)}
             >
               <Ico name={icon} />
-              {label}
+              <span>{label}</span>
             </button>
           ))}
         </nav>
@@ -184,7 +236,8 @@ export default function PainelApp({ storeMode, user, schema, initialContent, ini
               + Nova notícia
             </button>
           ) : null}
-          <ProfileMenu user={user} items={locked ? [] : profileItems} onLogout={logout} />
+          <ThemeToggle />
+          <ProfileMenu user={user} items={locked ? [] : profileItems} onLogout={logout} {...siteMenu} />
         </header>
         <main className={`p-main ${tab === 'inicio' ? 'p-main--wide' : ''}`}>
           {storeMode !== 'mysql' ? (
@@ -223,6 +276,11 @@ export default function PainelApp({ storeMode, user, schema, initialContent, ini
                         <Field
                           key={c.key}
                           field={c}
+                          hidden={(content[tab]._ocultos || []).includes(c.key)}
+                          onToggleHidden={() => {
+                            const h = content[tab]._ocultos || [];
+                            setContent({ ...content, [tab]: { ...content[tab], _ocultos: h.includes(c.key) ? h.filter((k) => k !== c.key) : [...h, c.key] } });
+                          }}
                           value={content[tab][c.key]}
                           onChange={(v) => setContent({ ...content, [tab]: { ...content[tab], [c.key]: v } })}
                         />
@@ -253,8 +311,86 @@ export default function PainelApp({ storeMode, user, schema, initialContent, ini
         </main>
       </div>
 
+      {!locked ? (
+        <aside className="p-rail" aria-label="Sites e equipe">
+          <div className="p-rail-group">
+            {SITES.map((x) => (
+              <button
+                type="button"
+                key={x.id}
+                className={`p-rail-site ${x.id === site ? 'is-current' : ''}`}
+                data-tip={x.nome}
+                aria-label={`Ir para ${x.nome}`}
+                aria-current={x.id === site ? 'true' : undefined}
+                onClick={() => {
+                  if (x.id !== site) switchSite(x.id);
+                }}
+              >
+                <span className={`p-site-art ${x.logo ? 'p-site-art--logo' : ''}`}>
+                  <img src={x.logo || x.img} alt="" />
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="p-rail-group">
+            {(user.admin && users.length ? users : [user]).slice(0, 6).map((u) => (
+              <span key={u.id} className="p-rail-user" data-tip={u.name}>
+                <Avatar name={u.name} size={38} tone={u.id === user.id ? 'orange' : 'navy'} />
+              </span>
+            ))}
+            {user.admin ? (
+              <button type="button" className="p-rail-add" data-tip="Gerenciar acessos" aria-label="Gerenciar acessos" onClick={() => open('acessos')}>
+                +
+              </button>
+            ) : null}
+          </div>
+        </aside>
+      ) : null}
       <Toast toast={toast} open={toastOn} />
       {chat}
+    </div>
+  );
+}
+
+function PostText({ label, value, onChange, max, count = true, help, required, area, rows, placeholder, className = '', inputRef, error }) {
+  const id = useId();
+  const n = (value || '').length;
+  const Tag = area ? 'textarea' : 'input';
+  return (
+    <div className={`p-field ${className}`}>
+      <label>
+        {label}
+        {required ? (
+          <span className="p-req" aria-hidden="true">
+            {' '}
+            *
+          </span>
+        ) : null}
+        <Tag
+          ref={inputRef}
+          value={value ?? ''}
+          onChange={(e) => onChange(e.target.value)}
+          maxLength={max}
+          rows={rows}
+          placeholder={placeholder}
+          aria-required={required || undefined}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={`${id}-h`}
+        />
+      </label>
+      {error ? (
+        <p className="p-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <p className="p-help p-help--count" id={`${id}-h`}>
+        <span>{help}</span>
+        {max && count ? (
+          <span className={`p-count ${n >= max ? 'is-full' : ''}`}>
+            {n}/{max}
+          </span>
+        ) : null}
+      </p>
     </div>
   );
 }
@@ -262,9 +398,16 @@ export default function PainelApp({ storeMode, user, schema, initialContent, ini
 function Noticias({ posts, setPosts, notify, startNew, openId }) {
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [semTitulo, setSemTitulo] = useState(false);
+  const [host, setHost] = useState('');
+  const tituloRef = useRef(null);
   const categorias = useMemo(() => [...new Set(posts.map((p) => p.categories[0]?.name).filter(Boolean))], [posts]);
-  const novo = () => setEdit({ title: '', category: '', date: hoje(), image: '', imageAlt: '', excerpt: '', content: '', status: 'publicado', slug: '' });
-  const abrir = (p) =>
+  const novo = () => {
+    setSemTitulo(false);
+    setEdit({ title: '', category: '', date: hoje(), image: '', imageAlt: '', excerpt: '', content: '', status: 'publicado', slug: '' });
+  };
+  const abrir = (p) => {
+    setSemTitulo(false);
     setEdit({
       id: p.id,
       title: p.title,
@@ -278,7 +421,14 @@ function Noticias({ posts, setPosts, notify, startNew, openId }) {
       status: p.status,
       slug: p.slug,
     });
-  const set = (k) => (v) => setEdit((e) => ({ ...e, [k]: v }));
+  };
+  const set = (k) => (v) => {
+    if (k === 'title' && v.trim()) setSemTitulo(false);
+    setEdit((e) => ({ ...e, [k]: v }));
+  };
+  useEffect(() => {
+    setHost(window.location.host);
+  }, []);
   useEffect(() => {
     if (startNew) novo();
   }, [startNew]);
@@ -290,6 +440,11 @@ function Noticias({ posts, setPosts, notify, startNew, openId }) {
     setPosts(await api('posts'));
   }
   async function salvar() {
+    if (!edit.title.trim()) {
+      setSemTitulo(true);
+      tituloRef.current?.focus();
+      return;
+    }
     setBusy(true);
     try {
       const data = { ...edit, date: `${edit.date}T${edit.time || '12:00:00'}` };
@@ -318,12 +473,18 @@ function Noticias({ posts, setPosts, notify, startNew, openId }) {
   }
 
   if (edit) {
-    const t = (label, key, extra = {}) => ({ field: { key, label, type: 'text', ...extra }, value: edit[key], onChange: set(key) });
+    const original = edit.id ? posts.find((p) => p.id === edit.id) : null;
+    const endereco = slugify(edit.slug || original?.slug || edit.title);
+    const noSite = original?.status === 'publicado' ? `/${original.slug}/` : '';
+    const publicada = edit.status === 'publicado';
     return (
       <>
         <header className="p-head p-head--row">
           <div>
             <h1>{edit.id ? 'Editar notícia' : 'Nova notícia'}</h1>
+            <p className="p-muted">
+              Só o título é obrigatório (<span className="p-req">*</span>). Embaixo de cada campo está onde ele aparece no site.
+            </p>
           </div>
           <button type="button" className="p-btn p-btn--ghost" onClick={() => setEdit(null)}>
             ← Voltar
@@ -333,14 +494,66 @@ function Noticias({ posts, setPosts, notify, startNew, openId }) {
           <div className="p-post-main">
             <div className="p-card p-card--open">
               <div className="p-card-body">
-                <div className="p-field p-field--title">
-                  <label>
-                    Título
-                    <input value={edit.title} onChange={(e) => set('title')(e.target.value)} placeholder="Digite o título da notícia" />
-                  </label>
+                <PostText
+                  className="p-field--title"
+                  label="Título"
+                  required
+                  max={200}
+                  value={edit.title}
+                  onChange={set('title')}
+                  inputRef={tituloRef}
+                  error={semTitulo ? 'Escreva o título da notícia antes de salvar.' : ''}
+                  placeholder="Digite o título da notícia"
+                  help="Aparece no cartão da notícia e no topo da página dela."
+                />
+                <PostText
+                  className="p-field--body"
+                  area
+                  count={false}
+                  label="Texto"
+                  max={20000}
+                  value={edit.content}
+                  onChange={set('content')}
+                  placeholder="Escreva a notícia aqui."
+                  help="O corpo da notícia, na página dela. Deixe uma linha em branco entre parágrafos e use **assim** para negrito."
+                />
+              </div>
+            </div>
+            <div className="p-card p-card--open">
+              <div className="p-card-body">
+                <div>
+                  <h2>Busca e link</h2>
+                  <p className="p-help">Como a notícia aparece no Google e o endereço dela no site.</p>
                 </div>
-                <Field {...t('Texto', 'content', { type: 'textarea', help: 'Linha em branco separa parágrafos. Use **assim** para negrito.' })} />
-                <Field {...t('Resumo', 'excerpt', { type: 'textarea', help: 'Opcional. Uma ou duas frases; aparece nos buscadores.' })} />
+                <PostText
+                  area
+                  rows={3}
+                  label="Resumo"
+                  max={300}
+                  value={edit.excerpt}
+                  onChange={set('excerpt')}
+                  placeholder="Uma ou duas frases sobre a notícia."
+                  help="Opcional. Aparece no Google e em outros buscadores, abaixo do título."
+                />
+                <PostText
+                  count={false}
+                  label="Final do endereço"
+                  max={80}
+                  value={edit.slug}
+                  onChange={set('slug')}
+                  placeholder={slugify(edit.title) || 'criado-a-partir-do-titulo'}
+                  help={edit.id ? 'Mudar o endereço quebra links que já foram compartilhados.' : 'Criado a partir do título. Só preencha se quiser outro.'}
+                />
+                <div className="p-serp" role="group" aria-label="Prévia no Google">
+                  <small>Prévia no Google</small>
+                  <span className="p-serp-url">
+                    {host || 'site'} › {endereco || '…'}
+                  </span>
+                  <b className="p-serp-title">{edit.title.trim() || 'Título da notícia'}</b>
+                  <span className="p-serp-text">
+                    {(edit.excerpt.trim() || edit.content.replace(/\*\*/g, '').trim()).slice(0, 160) || 'O resumo aparece aqui.'}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -356,13 +569,20 @@ function Noticias({ posts, setPosts, notify, startNew, openId }) {
                       <option value="rascunho">Rascunho (não aparece)</option>
                     </select>
                   </label>
+                  <p className="p-help">{publicada ? 'Aparece no site assim que você salvar.' : 'Fica guardada só aqui no painel, fora do site.'}</p>
                 </div>
                 <div className="p-field">
                   <label>
                     Data
                     <input type="date" value={edit.date} onChange={(e) => set('date')(e.target.value)} />
                   </label>
+                  <p className="p-help">Aparece na notícia e define a ordem: as 3 mais recentes vão para a página inicial.</p>
                 </div>
+                {noSite ? (
+                  <a className="p-linkout" href={noSite} target="_blank" rel="noopener">
+                    Ver a notícia no site ↗
+                  </a>
+                ) : null}
               </div>
             </div>
             <div className="p-card p-card--open">
@@ -370,53 +590,70 @@ function Noticias({ posts, setPosts, notify, startNew, openId }) {
                 <h2>Tema</h2>
                 <div className="p-field">
                   <label>
-                    Tema (categoria)
-                    <input list="p-cats" value={edit.category} onChange={(e) => set('category')(e.target.value)} placeholder="Ex.: Argaforte" />
+                    Tema da notícia
+                    <input list="p-cats" maxLength={80} value={edit.category} onChange={(e) => set('category')(e.target.value)} placeholder="Ex.: Argaforte" />
                   </label>
                   <datalist id="p-cats">
                     {categorias.map((c) => (
                       <option key={c} value={c} />
                     ))}
                   </datalist>
-                  <p className="p-help">Escolha um existente ou digite um novo.</p>
+                  {categorias.length ? (
+                    <div className="p-chips" role="group" aria-label="Temas já usados">
+                      {categorias.map((c) => (
+                        <button
+                          type="button"
+                          key={c}
+                          aria-pressed={edit.category === c}
+                          className={edit.category === c ? 'is-active' : ''}
+                          onClick={() => set('category')(edit.category === c ? '' : c)}
+                        >
+                          {c}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <p className="p-help">
+                    Clique em um tema já usado ou digite um novo. O tema aparece no cartão e na notícia, e cada tema tem uma página com as notícias dele.
+                  </p>
                 </div>
-                {categorias.length ? (
-                  <div className="p-chips">
-                    {categorias.map((c) => (
-                      <button type="button" key={c} className={edit.category === c ? 'is-active' : ''} onClick={() => set('category')(c)}>
-                        {c}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
               </div>
             </div>
             <div className="p-card p-card--open">
               <div className="p-card-body">
                 <h2>Imagem de capa</h2>
-                <Field {...t('Imagem', 'image', { type: 'image', help: 'Horizontal (ex.: 1920×1080).' })} />
-                <Field {...t('Descrição da imagem', 'imageAlt', { help: 'Para leitores de tela e buscadores.' })} />
+                <Field
+                  field={{
+                    key: 'image',
+                    label: 'Imagem',
+                    type: 'image',
+                    help: 'Aparece no cartão e no topo da notícia. Use foto horizontal (ex.: 1920×1080) em JPG, PNG, WebP ou GIF, até 6 MB.',
+                  }}
+                  value={edit.image}
+                  onChange={set('image')}
+                />
+                <PostText
+                  label="Descrição da imagem"
+                  max={200}
+                  value={edit.imageAlt}
+                  onChange={set('imageAlt')}
+                  placeholder="Ex.: Lata de tinta sobre piso de madeira"
+                  help="Diga o que aparece na foto. Ajuda quem usa leitor de tela e o Google. Se ficar vazia, vale o título."
+                />
               </div>
             </div>
-            {edit.id ? (
-              <div className="p-card p-card--open">
-                <div className="p-card-body">
-                  <Field {...t('Endereço da página', 'slug', { help: 'Mudar o endereço quebra links já compartilhados.' })} />
-                </div>
-              </div>
-            ) : null}
           </aside>
         </div>
-        <div className="p-savebar is-dirty">
+        {/* Barra fixa ao rolar (sticky), dentro da coluna de conteúdo: nunca cobre o último campo. */}
+        <div className="p-savebar">
+          <span>{!publicada ? 'Rascunho: fica só no painel' : original?.status === 'publicado' ? 'No ar no site' : 'Vai para o site ao salvar'}</span>
           {edit.id ? (
             <button type="button" className="p-btn p-btn--danger" disabled={busy} onClick={excluir}>
               Excluir
             </button>
-          ) : (
-            <span />
-          )}
+          ) : null}
           <button type="button" className="p-btn p-btn--primary" disabled={busy} data-busy={busy || undefined} onClick={salvar}>
-            {busy ? 'Salvando…' : edit.status === 'publicado' ? (edit.id ? 'Atualizar notícia' : 'Publicar notícia') : 'Salvar rascunho'}
+            {busy ? 'Salvando…' : publicada ? (edit.id ? 'Atualizar notícia' : 'Publicar notícia') : 'Salvar rascunho'}
           </button>
         </div>
       </>
